@@ -1,0 +1,444 @@
+## @section Global
+
+## @param nameOverride Override the chart name used in generated resource names.
+nameOverride: ""
+## @param fullnameOverride Override the fully qualified app name.
+fullnameOverride: ""
+
+## @param commonLabels Labels added to every resource this chart renders.
+commonLabels: {}
+## @param commonAnnotations Annotations added to every resource this chart renders.
+commonAnnotations: {}
+
+## @section Images
+
+image:
+  ## @param image.apiRepository The api/worker image (ROLE=api|worker|all). Published by .github/workflows/docker-build.yml.
+  apiRepository: ghcr.io/openpanel-dev/api
+  ## @param image.dashboardRepository The dashboard image (apps/start, Node/Nitro runtime).
+  dashboardRepository: ghcr.io/openpanel-dev/dashboard
+  ## @param image.tag Overrides `.Chart.AppVersion`. Never "latest" — pin an explicit tag or digest.
+  tag: ""
+  ## @param image.pullPolicy
+  pullPolicy: IfNotPresent
+  ## @param image.pullSecrets Names of existing `kubernetes.io/dockerconfigjson` secrets.
+  pullSecrets: []
+
+## @section Service account
+
+serviceAccount:
+  ## @param serviceAccount.create
+  create: true
+  ## @param serviceAccount.name Generated from the release name when empty.
+  name: ""
+  ## @param serviceAccount.annotations
+  annotations: {}
+  ## @param serviceAccount.automount No workload in this chart calls the Kubernetes API.
+  automount: false
+
+## @section Application configuration (non-secret)
+##
+## Maps 1:1 onto apps/api/src/config/env.ts and self-hosting/.env.template.
+## Rendered into the `<release>-config` ConfigMap and mounted with `envFrom`
+## on every api/worker/dashboard pod.
+
+config:
+  ## @param config.selfHosted SELF_HOSTED — stops the outbound calls a cloud install makes (telemetry ping, favicon fetch).
+  selfHosted: true
+  ## @param config.logLevel
+  logLevel: info
+  ## @param config.apiUrl Public URL the SDKs and the dashboard's browser code call. Required.
+  apiUrl: ""
+  ## @param config.dashboardUrl Public URL of the dashboard. Required.
+  dashboardUrl: ""
+  ## @param config.googleRedirectUri Only needed when Google OAuth is configured below.
+  googleRedirectUri: ""
+  ## @param config.allowRegistration
+  allowRegistration: false
+  ## @param config.allowInvitation
+  allowInvitation: true
+  ## @param config.batchSize Ingest buffer flush size (BATCH_SIZE).
+  batchSize: 5000
+  ## @param config.batchIntervalMs Ingest buffer flush interval (BATCH_INTERVAL).
+  batchIntervalMs: 10000
+  ## @param config.kafkaEventsTopicPartitions Set once at install; changing it on a running cluster does not repartition the existing topic.
+  kafkaEventsTopicPartitions: 3
+  ## @param config.disablePing Stop the outbound "is a newer version available" ping.
+  disablePing: true
+  ## @param config.disableFaviconFetch Stop outbound favicon lookups for tracked domains.
+  disableFaviconFetch: false
+
+## @section Secrets
+##
+## Every value here that is a real secret ships with NO default — leaving one
+## empty fails chart rendering (see values.schema.json) rather than booting
+## with an empty/placeholder secret. Set `existingSecret` to bring your own
+## Secret instead (for example one managed by External Secrets Operator or
+## Sealed Secrets); it must carry the same keys `templates/secret.yaml` would
+## have generated — see README.md for the exact key list.
+
+secrets:
+  ## @param secrets.existingSecret Name of a pre-existing Secret with the same keys. When set, `templates/secret.yaml` is not rendered and every other value in this section is ignored.
+  existingSecret: ""
+  ## @param secrets.cookieSecret Session encryption key. `openssl rand -base64 32`. Required.
+  cookieSecret: ""
+  ## @param secrets.authSecret Signs better-auth's session cookie. Falls back to `cookieSecret` when empty.
+  authSecret: ""
+  ## @param secrets.encryptionKey Required once Google OAuth or the Google Search Console integration is enabled.
+  encryptionKey: ""
+  ## @param secrets.adminUsername HTTP Basic credentials guarding the worker's /bullboard queue dashboard. Leave both empty to guard it with a dashboard session alone.
+  adminUsername: ""
+  ## @param secrets.adminPassword
+  adminPassword: ""
+  ## @param secrets.emailSender Verified sender address for password resets/invitations.
+  emailSender: ""
+  ## @param secrets.resendApiKey
+  resendApiKey: ""
+  ## @param secrets.googleClientId
+  googleClientId: ""
+  ## @param secrets.googleClientSecret
+  googleClientSecret: ""
+  ## @param secrets.githubClientId
+  githubClientId: ""
+  ## @param secrets.githubClientSecret
+  githubClientSecret: ""
+  ## @param secrets.openaiApiKey Enables the AI chat assistant's GPT models.
+  openaiApiKey: ""
+  ## @param secrets.anthropicApiKey Enables the AI chat assistant's Claude models.
+  anthropicApiKey: ""
+
+## @section api
+##
+## ROLE=api — HTTP only (apps/api/src/main.ts). Stateless; safe to scale and
+## roll freely.
+
+api:
+  ## @param api.replicas Ignored when api.autoscaling.enabled is true.
+  replicas: 2
+  ## @param api.port Container port apps/api listens on (API_PORT).
+  port: 3000
+  ## @param api.resources
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "2"
+      memory: 2Gi
+  ## @param api.autoscaling.enabled
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: ""
+  ## @param api.podDisruptionBudget.minAvailable
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  ## @param api.terminationGracePeriodSeconds Covers SHUTDOWN_FORCE_EXIT_MS (20s default) plus margin for in-flight requests to drain.
+  terminationGracePeriodSeconds: 30
+  ## @param api.topologySpreadConstraints.enabled Spread replicas across nodes/zones instead of only soft anti-affinity.
+  topologySpreadConstraints:
+    enabled: false
+    maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+  ## @param api.nodeSelector
+  nodeSelector: {}
+  ## @param api.tolerations
+  tolerations: []
+  ## @param api.affinity
+  affinity: {}
+  ## @param api.podAnnotations
+  podAnnotations: {}
+  ## @param api.extraEnv Extra env vars (name/value or name/valueFrom), appended after the chart's own.
+  extraEnv: []
+
+## @section worker
+##
+## ROLE=worker — queue consumers only, no HTTP traffic from the Ingress (the
+## api's HTTP server still runs for /healthz and /bullboard, see
+## packages/core's health module). `pools` lets you split capacity the way
+## docs/OPS_DEPLOY_MIGRATION.md documents the production fleet: one Deployment
+## per named pool, each with its own `enabledQueues`, replicas and resources —
+## for example a dedicated `events` pool (the Kafka consumer, latency-sensitive)
+## separate from the general BullMQ pool. A single `default` pool with
+## `enabledQueues: ""` (every queue, including events) is the common case.
+
+worker:
+  pools:
+    default:
+      ## @param worker.pools.default.enabledQueues Comma-separated ENABLED_QUEUES. Empty runs every registered queue.
+      enabledQueues: ""
+      ## @param worker.pools.default.replicas
+      replicas: 2
+      ## @param worker.pools.default.port Container port the worker's own HTTP server (health, /bullboard) listens on.
+      port: 3000
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          cpu: "2"
+          memory: 4Gi
+      autoscaling:
+        enabled: false
+        minReplicas: 2
+        maxReplicas: 8
+        targetCPUUtilizationPercentage: 70
+        targetMemoryUtilizationPercentage: ""
+      podDisruptionBudget:
+        enabled: true
+        minAvailable: 1
+      terminationGracePeriodSeconds: 60
+      topologySpreadConstraints:
+        enabled: false
+        maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+      nodeSelector: {}
+      tolerations: []
+      affinity: {}
+      podAnnotations: {}
+      extraEnv: []
+    # events:
+    #   enabledQueues: "events"
+    #   replicas: 2
+    #   resources: { requests: { cpu: 500m, memory: 1Gi }, limits: { cpu: "2", memory: 2Gi } }
+
+## @section dashboard
+##
+## apps/start — the Node/Nitro SSR dashboard.
+
+dashboard:
+  ## @param dashboard.replicas
+  replicas: 2
+  ## @param dashboard.port
+  port: 3000
+  ## @param dashboard.resources
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+    targetMemoryUtilizationPercentage: ""
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  terminationGracePeriodSeconds: 30
+  topologySpreadConstraints:
+    enabled: false
+    maxSkew: 1
+    topologyKey: kubernetes.io/hostname
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+  extraEnv: []
+
+## @section Pod security
+##
+## Applied to every pod/container this chart renders (api, worker, dashboard,
+## migrations Job). None of these workloads write to disk at runtime, so
+## a read-only root filesystem is the default, not an opt-in.
+
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+
+## @section Networking
+
+ingress:
+  ## @param ingress.enabled
+  enabled: false
+  ## @param ingress.className
+  className: ""
+  ## @param ingress.host Public hostname. Must match `config.dashboardUrl`/`config.apiUrl`.
+  host: ""
+  ## @param ingress.annotations e.g. cert-manager.io/cluster-issuer
+  annotations: {}
+  ## @param ingress.apiPath Path-routed to the api Service, same split as self-hosting/caddy/Caddyfile.template. The api expects this prefix STRIPPED (it serves from path root, exactly like Caddy's `handle_path` does for it) — see ingress.nginxRewrite.
+  apiPath: /api
+  ## @param ingress.nginxRewrite Auto-adds the nginx-ingress annotations that strip `apiPath` before proxying (`rewrite-target`/`use-regex`). Set to false on a non-nginx controller and add your controller's own prefix-strip annotation/middleware to `ingress.annotations` instead — without one, the api receives the unstripped `/api/...` path and 404s.
+  nginxRewrite: true
+  tls:
+    ## @param ingress.tls.enabled
+    enabled: false
+    ## @param ingress.tls.secretName
+    secretName: ""
+
+## NetworkPolicy is EGRESS-focused by design: ingress is left unrestricted
+## because an Ingress controller's pod identity varies too much across
+## clusters to default safely (getting it wrong silently breaks every
+## request, which is worse than no policy — scope ingress yourself with a
+## policy matching your controller's labels if you need it). Egress is
+## default-deny except DNS and the configured datastores, which is the
+## lateral-movement protection that matters if a pod is compromised.
+networkPolicy:
+  ## @param networkPolicy.enabled
+  enabled: true
+  ## @param networkPolicy.externalCidrs CIDRs egress to external datastores/Kafka is allowed to reach. Default allows any destination on the datastore ports — narrow this to your VPC/managed-service CIDR for real isolation.
+  externalCidrs: ["0.0.0.0/0"]
+  ## @param networkPolicy.kafkaPort Only used to scope the egress rule; must match the port externalKafka.brokers actually uses.
+  kafkaPort: 9092
+
+## @section Observability
+
+metrics:
+  ## PodMonitor, not ServiceMonitor: the worker's pools are plain Deployments
+  ## with no Service in front of them, and a PodMonitor needs none.
+  podMonitor:
+    ## @param metrics.podMonitor.enabled Requires the Prometheus Operator CRDs; off by default since they aren't guaranteed present.
+    enabled: false
+    ## @param metrics.podMonitor.interval
+    interval: 30s
+    ## @param metrics.podMonitor.labels Extra labels so a Prometheus Operator `podMonitorSelector` can find this.
+    labels: {}
+
+## @section Migrations
+##
+## A pre-install/pre-upgrade Helm hook Job. Runs `prisma migrate deploy`, then
+## the ClickHouse code migrations (packages/db/scripts/migrate-code.ts), before
+## any api/worker pod is rolled. See packages/core/AGENTS.md's Migrations
+## section for why these scripts are safe to rerun from any point.
+
+migrations:
+  ## @param migrations.backoffLimit
+  backoffLimit: 2
+  ## @param migrations.activeDeadlineSeconds
+  activeDeadlineSeconds: 600
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+
+## @section PostgreSQL
+##
+## Bundled Bitnami subchart, disabled by default — point `externalPostgresql`
+## at a managed instance for anything beyond quick evaluation (the self-hosting
+## compose templates run Postgres the same single-node way; this chart does not
+## change that story, just offers it as a convenience).
+
+postgresql:
+  ## @param postgresql.enabled
+  enabled: false
+  auth:
+    username: openpanel
+    database: openpanel
+    # password/existingSecret left for the operator; see README.md.
+  primary:
+    persistence:
+      size: 20Gi
+
+## @param externalPostgresql.host Required when postgresql.enabled is false.
+externalPostgresql:
+  host: ""
+  port: 5432
+  user: openpanel
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+  database: openpanel
+  schema: public
+  sslmode: ""
+  ## @param externalPostgresql.directHost Prisma's DATABASE_URL_DIRECT (schema.prisma's `directUrl`) — only needed when `host` goes through a connection pooler (pgbouncer, RDS Proxy). Defaults to `host`/`port`.
+  directHost: ""
+  directPort: ""
+
+## @section Redis
+
+redis:
+  ## @param redis.enabled
+  enabled: false
+  architecture: standalone
+  auth:
+    enabled: false
+  master:
+    persistence:
+      size: 8Gi
+    ## noeviction, same as docker-compose.yml's op-kv.
+    args: ["redis-server", "--maxmemory-policy", "noeviction"]
+
+## @param externalRedis.host Required when redis.enabled is false.
+externalRedis:
+  host: ""
+  port: 6379
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+  tls: false
+
+## @section ClickHouse
+
+clickhouse:
+  ## @param clickhouse.enabled
+  enabled: false
+  auth:
+    username: default
+    password: ""
+  persistence:
+    size: 50Gi
+
+## @param externalClickhouse.host Required when clickhouse.enabled is false.
+externalClickhouse:
+  host: ""
+  httpPort: 8123
+  user: default
+  password: ""
+  existingSecret: ""
+  existingSecretPasswordKey: password
+  database: openpanel
+  secure: false
+
+## @section Kafka / Redpanda
+##
+## Events go through Kafka before the worker writes them to ClickHouse. The
+## bundled Redpanda subchart is a SINGLE BROKER (no replication) meant for
+## development/evaluation only — see docs/BENCHMARK_HARNESS.md and
+## docker-compose.yml's op-rp for the same posture. Point `externalKafka` at a
+## real (replicated) Kafka or Redpanda cluster for anything that must not lose
+## events on a node failure.
+
+redpanda:
+  ## @param redpanda.enabled Single-broker, dev/eval only. Do not enable this in production.
+  enabled: false
+  statefulset:
+    replicas: 1
+  # The redpanda chart (5.10.7) ships values.yaml defaults that fail its own
+  # values.schema.json for these two Console fields — confirmed by templating
+  # it standalone with no overrides at all. Not a value either chart needs
+  # (Redpanda Console isn't used here); set only to satisfy the schema.
+  console:
+    ingress:
+      className: ""
+    service:
+      targetPort: 8080
+
+## @param externalKafka.brokers Comma-separated KAFKA_BROKERS. Required when redpanda.enabled is false.
+externalKafka:
+  brokers: ""
+  ssl: false
+  sslCaPath: ""
+  sasl:
+    enabled: false
+    username: ""
+    password: ""
+    existingSecret: ""
+    existingSecretPasswordKey: password
+    mechanism: scram-sha-512

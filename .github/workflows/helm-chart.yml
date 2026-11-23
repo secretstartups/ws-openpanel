@@ -1,0 +1,91 @@
+name: Helm Chart
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "charts/openpanel/**"
+      - ".github/workflows/helm-chart.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "charts/openpanel/**"
+      - ".github/workflows/helm-chart.yml"
+
+# Read-only; this workflow never pushes a chart package or image.
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@v2.6.1
+
+      - name: helm dependency build
+        run: helm dependency build charts/openpanel
+
+      # ct auto-discovers every charts/openpanel/ci/*.yaml file and lints
+      # against each — today that's only ci/values-bundled-deps.yaml.
+      - name: ct lint
+        run: ct lint --charts charts/openpanel --validate-maintainers=false
+
+      # The example production-shaped (external datastores) profile lives
+      # outside ci/ on purpose (see examples/values-external-production.yaml)
+      # so chart-testing never tries to install it; cover it with a plain lint.
+      - name: helm lint — external-datastore example
+        run: helm lint charts/openpanel -f charts/openpanel/examples/values-external-production.yaml
+
+      - name: helm template — PodMonitor path, Prometheus Operator CRDs present
+        run: |
+          helm template openpanel-test charts/openpanel \
+            -f charts/openpanel/examples/values-external-production.yaml \
+            --set metrics.podMonitor.enabled=true \
+            --api-versions monitoring.coreos.com/v1/PodMonitor > /dev/null
+
+  install:
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+
+      - name: Set up chart-testing
+        uses: helm/chart-testing-action@v2.6.1
+
+      - name: Create kind cluster
+        uses: helm/kind-action@v1.10.0
+
+      - name: helm dependency build
+        run: helm dependency build charts/openpanel
+
+      # The real end-to-end gate: ci/values-bundled-deps.yaml enables every
+      # datastore subchart. ct waits for the pre-install migrations Job and
+      # every Deployment to be Ready, then runs `helm test`
+      # (templates/tests/test-connection.yaml), which hits both
+      # /healthcheck endpoints through the in-cluster Services.
+      - name: ct install
+        run: ct install --charts charts/openpanel --helm-extra-args "--timeout 10m0s"

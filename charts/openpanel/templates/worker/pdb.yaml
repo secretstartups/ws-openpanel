@@ -1,0 +1,17 @@
+{{- range $poolName, $pool := .Values.worker.pools }}
+{{- $pool := merge $pool (include "openpanel.workerPoolDefaults" $ | fromYaml) }}
+{{- if $pool.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "openpanel.fullname" $ }}-worker-{{ $poolName }}
+  labels:
+    {{- include "openpanel.workerLabels" (dict "context" $ "pool" $poolName) | nindent 4 }}
+spec:
+  minAvailable: {{ $pool.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "openpanel.workerSelectorLabels" (dict "context" $ "pool" $poolName) | nindent 6 }}
+---
+{{- end }}
+{{- end }}

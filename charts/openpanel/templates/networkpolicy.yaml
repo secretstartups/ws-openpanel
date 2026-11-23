@@ -1,0 +1,75 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "openpanel.fullname" . }}-api
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "api") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "api") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    {{- include "openpanel.dnsEgress" . | nindent 4 }}
+    {{- include "openpanel.datastoreEgress" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "openpanel.fullname" . }}-worker
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "worker") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "worker") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    {{- include "openpanel.dnsEgress" . | nindent 4 }}
+    {{- include "openpanel.datastoreEgress" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "openpanel.fullname" . }}-dashboard
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "dashboard") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "dashboard") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    {{- include "openpanel.dnsEgress" . | nindent 4 }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.api.port }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "openpanel.fullname" . }}-migrations
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  annotations:
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "migrations") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    {{- include "openpanel.dnsEgress" . | nindent 4 }}
+    {{- include "openpanel.datastoreEgress" . | nindent 4 }}
+{{- end }}

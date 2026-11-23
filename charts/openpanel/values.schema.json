@@ -1,0 +1,175 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "openpanel",
+  "type": "object",
+  "required": ["config"],
+  "properties": {
+    "config": {
+      "type": "object",
+      "required": ["apiUrl", "dashboardUrl"],
+      "properties": {
+        "apiUrl": { "type": "string", "minLength": 1 },
+        "dashboardUrl": { "type": "string", "minLength": 1 }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "cookieSecret": { "type": "string" }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "secretName": { "type": "string" }
+          }
+        }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "externalPostgresql": {
+      "type": "object",
+      "properties": { "host": { "type": "string" } }
+    },
+    "redis": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "externalRedis": {
+      "type": "object",
+      "properties": { "host": { "type": "string" } }
+    },
+    "clickhouse": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "externalClickhouse": {
+      "type": "object",
+      "properties": { "host": { "type": "string" } }
+    },
+    "redpanda": {
+      "type": "object",
+      "properties": { "enabled": { "type": "boolean" } }
+    },
+    "externalKafka": {
+      "type": "object",
+      "properties": { "brokers": { "type": "string" } }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "secrets": { "properties": { "existingSecret": { "const": "" } } } }
+      },
+      "then": {
+        "properties": {
+          "secrets": {
+            "required": ["cookieSecret"],
+            "properties": { "cookieSecret": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "ingress": { "properties": { "enabled": { "const": true } } } },
+        "required": []
+      },
+      "then": {
+        "properties": {
+          "ingress": {
+            "required": ["host"],
+            "properties": { "host": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "ingress": {
+            "properties": {
+              "enabled": { "const": true },
+              "tls": { "properties": { "enabled": { "const": true } } }
+            },
+            "required": ["tls"]
+          }
+        },
+        "required": ["ingress"]
+      },
+      "then": {
+        "properties": {
+          "ingress": {
+            "properties": {
+              "tls": {
+                "required": ["secretName"],
+                "properties": { "secretName": { "type": "string", "minLength": 1 } }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "postgresql": { "properties": { "enabled": { "const": false } } } }
+      },
+      "then": {
+        "properties": {
+          "externalPostgresql": {
+            "required": ["host"],
+            "properties": { "host": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "redis": { "properties": { "enabled": { "const": false } } } }
+      },
+      "then": {
+        "properties": {
+          "externalRedis": {
+            "required": ["host"],
+            "properties": { "host": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "clickhouse": { "properties": { "enabled": { "const": false } } } }
+      },
+      "then": {
+        "properties": {
+          "externalClickhouse": {
+            "required": ["host"],
+            "properties": { "host": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": { "redpanda": { "properties": { "enabled": { "const": false } } } }
+      },
+      "then": {
+        "properties": {
+          "externalKafka": {
+            "required": ["brokers"],
+            "properties": { "brokers": { "type": "string", "minLength": 1 } }
+          }
+        }
+      }
+    }
+  ]
+}

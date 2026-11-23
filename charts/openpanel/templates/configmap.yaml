@@ -1,0 +1,37 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "openpanel.configMapName" . }}
+  labels:
+    {{- include "openpanel.labels" . | nindent 4 }}
+data:
+  NODE_ENV: production
+  SELF_HOSTED: {{ .Values.config.selfHosted | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  ALLOW_REGISTRATION: {{ .Values.config.allowRegistration | quote }}
+  ALLOW_INVITATION: {{ .Values.config.allowInvitation | quote }}
+  BATCH_SIZE: {{ .Values.config.batchSize | quote }}
+  BATCH_INTERVAL: {{ .Values.config.batchIntervalMs | quote }}
+  DASHBOARD_URL: {{ required "config.dashboardUrl is required" .Values.config.dashboardUrl | quote }}
+  API_URL: {{ required "config.apiUrl is required" .Values.config.apiUrl | quote }}
+  API_URL_SSR: {{ include "openpanel.apiUrlSsr" . | quote }}
+  {{- if .Values.config.googleRedirectUri }}
+  GOOGLE_REDIRECT_URI: {{ .Values.config.googleRedirectUri | quote }}
+  {{- end }}
+  KAFKA_BROKERS: {{ include "openpanel.kafkaBrokers" . | quote }}
+  KAFKA_EVENTS_TOPIC_PARTITIONS: {{ .Values.config.kafkaEventsTopicPartitions | quote }}
+  {{- if .Values.externalKafka.ssl }}
+  KAFKA_SSL: "true"
+  {{- if .Values.externalKafka.sslCaPath }}
+  KAFKA_SSL_CA_PATH: {{ .Values.externalKafka.sslCaPath | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if .Values.externalKafka.sasl.enabled }}
+  KAFKA_SASL_USERNAME: {{ .Values.externalKafka.sasl.username | quote }}
+  KAFKA_SASL_MECHANISM: {{ .Values.externalKafka.sasl.mechanism | quote }}
+  {{- end }}
+  DISABLE_PING: {{ .Values.config.disablePing | quote }}
+  DISABLE_FAVICON_FETCH: {{ .Values.config.disableFaviconFetch | quote }}
+  # The migrations Job owns schema migrations (see templates/migrations/job.yaml);
+  # a replica must never also race to apply them on boot.
+  AUTOMATIC_MIGRATIONS: "false"

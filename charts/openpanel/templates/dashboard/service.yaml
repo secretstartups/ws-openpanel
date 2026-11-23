@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "openpanel.fullname" . }}-dashboard
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "dashboard") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "dashboard") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.dashboard.port }}
+      targetPort: http
+      protocol: TCP

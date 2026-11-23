@@ -1,0 +1,36 @@
+{{- range $poolName, $pool := .Values.worker.pools }}
+{{- $pool := merge $pool (include "openpanel.workerPoolDefaults" $ | fromYaml) }}
+{{- if $pool.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "openpanel.fullname" $ }}-worker-{{ $poolName }}
+  labels:
+    {{- include "openpanel.workerLabels" (dict "context" $ "pool" $poolName) | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "openpanel.fullname" $ }}-worker-{{ $poolName }}
+  minReplicas: {{ $pool.autoscaling.minReplicas }}
+  maxReplicas: {{ $pool.autoscaling.maxReplicas }}
+  metrics:
+    {{- if $pool.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $pool.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if $pool.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ $pool.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+---
+{{- end }}
+{{- end }}

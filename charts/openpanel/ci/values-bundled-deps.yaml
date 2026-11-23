@@ -1,0 +1,65 @@
+# CI profile: every datastore subchart enabled, for `ct install` in a kind
+# cluster — the real end-to-end gate (migrations Job, probes, `helm test`).
+# Resource requests are cut down from values.yaml's defaults to fit a CI node.
+
+config:
+  apiUrl: "http://openpanel-test.local/api"
+  dashboardUrl: "http://openpanel-test.local"
+
+secrets:
+  cookieSecret: "ci-test-cookie-secret-not-for-real-use-00000000"
+
+postgresql:
+  enabled: true
+  auth:
+    password: "ci-postgres-password"
+  primary:
+    persistence:
+      size: 1Gi
+
+redis:
+  enabled: true
+  master:
+    persistence:
+      size: 1Gi
+
+clickhouse:
+  enabled: true
+  auth:
+    password: "ci-clickhouse-password"
+  persistence:
+    size: 1Gi
+
+redpanda:
+  enabled: true
+
+networkPolicy:
+  # kind's CNI (typically no NetworkPolicy enforcement by default) makes this
+  # untestable in CI either way; keep it on so `helm template`/`ct lint` still
+  # renders and validates the resources.
+  enabled: true
+
+api:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+worker:
+  pools:
+    default:
+      replicas: 1
+      resources:
+        requests: { cpu: 50m, memory: 128Mi }
+        limits: { cpu: 500m, memory: 512Mi }
+
+dashboard:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }
+
+migrations:
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 512Mi }

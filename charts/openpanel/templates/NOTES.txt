@@ -1,0 +1,41 @@
+OpenPanel has been installed/upgraded.
+
+1. Check that the migrations Job succeeded (it runs before any api/worker pod,
+   as a Helm pre-install/pre-upgrade hook):
+
+     kubectl get job -n {{ .Release.Namespace }} {{ include "openpanel.fullname" . }}-migrations
+     kubectl logs -n {{ .Release.Namespace }} job/{{ include "openpanel.fullname" . }}-migrations
+
+   If it failed, fix the underlying issue (commonly a datastore that wasn't
+   reachable yet) and re-run `helm upgrade` — the Job is safe to rerun.
+
+2. Wait for every component to be ready:
+
+     kubectl get pods -n {{ .Release.Namespace }} -l app.kubernetes.io/instance={{ .Release.Name }}
+
+3. Access OpenPanel:
+{{- if .Values.ingress.enabled }}
+
+     https://{{ .Values.ingress.host }}
+{{- else }}
+
+   No Ingress is configured (ingress.enabled=false). Port-forward instead:
+
+     kubectl port-forward -n {{ .Release.Namespace }} svc/{{ include "openpanel.fullname" . }}-dashboard 3000:{{ .Values.dashboard.port }}
+
+   Then open http://localhost:3000
+{{- end }}
+
+4. The worker's queue dashboard (/bullboard) is guarded by its own dashboard
+   session plus, if you set secrets.adminUsername/adminPassword, HTTP Basic —
+   leave both empty to rely on the dashboard session alone.
+
+{{- if not .Values.secrets.existingSecret }}
+
+5. This release generated its own Secret. Read a value out of it with:
+
+     kubectl get secret -n {{ .Release.Namespace }} {{ include "openpanel.secretName" . }} -o jsonpath='{.data.COOKIE_SECRET}' | base64 -d
+
+   Never `kubectl get secret ... -o yaml` and paste the output anywhere —
+   that prints every key at once, base64-encoded but not encrypted.
+{{- end }}

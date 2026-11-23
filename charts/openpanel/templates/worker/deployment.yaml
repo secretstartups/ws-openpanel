@@ -1,0 +1,119 @@
+{{- range $poolName, $pool := .Values.worker.pools }}
+{{- $pool := merge $pool (include "openpanel.workerPoolDefaults" $ | fromYaml) }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "openpanel.fullname" $ }}-worker-{{ $poolName }}
+  labels:
+    {{- include "openpanel.workerLabels" (dict "context" $ "pool" $poolName) | nindent 4 }}
+spec:
+  {{- if not $pool.autoscaling.enabled }}
+  replicas: {{ $pool.replicas }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "openpanel.workerSelectorLabels" (dict "context" $ "pool" $poolName) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "openpanel.workerLabels" (dict "context" $ "pool" $poolName) | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+        {{- if not $.Values.secrets.existingSecret }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") $ | sha256sum }}
+        {{- end }}
+        {{- with $pool.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "openpanel.imagePullSecrets" $ | nindent 6 }}
+      serviceAccountName: {{ include "openpanel.serviceAccountName" $ }}
+      automountServiceAccountToken: {{ $.Values.serviceAccount.automount }}
+      securityContext:
+        {{- toYaml $.Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ $pool.terminationGracePeriodSeconds }}
+      {{- with $pool.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pool.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $pool.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $pool.topologySpreadConstraints.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: {{ $pool.topologySpreadConstraints.maxSkew }}
+          topologyKey: {{ $pool.topologySpreadConstraints.topologyKey }}
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "openpanel.workerSelectorLabels" (dict "context" $ "pool" $poolName) | nindent 14 }}
+      {{- end }}
+      containers:
+        - name: worker
+          image: {{ include "openpanel.apiImage" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "openpanel.configMapName" $ }}
+            - secretRef:
+                name: {{ include "openpanel.secretName" $ }}
+          env:
+            - name: ROLE
+              value: worker
+            - name: API_PORT
+              value: {{ $pool.port | quote }}
+            {{- if $pool.enabledQueues }}
+            - name: ENABLED_QUEUES
+              value: {{ $pool.enabledQueues | quote }}
+            {{- end }}
+            {{- include "openpanel.datastoreEnv" $ | nindent 12 }}
+            {{- include "openpanel.kafkaSaslEnv" $ | nindent 12 }}
+            {{- with $pool.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $pool.port }}
+              protocol: TCP
+          # The worker runs the same HTTP server as the api (health probes,
+          # /bullboard) alongside its queue consumers — see
+          # packages/core/src/modules/health/health.routes.ts.
+          startupProbe:
+            httpGet:
+              path: /healthcheck
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz/live
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz/ready
+              port: http
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            {{- toYaml $pool.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/bun
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}
+---
+{{- end }}

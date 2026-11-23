@@ -1,5 +1,9 @@
 .secrets
 packages/db/src/generated/prisma
+
+# Helm dependency charts — vendored by `helm dependency build` from
+# charts/openpanel/Chart.lock (committed); regenerate, don't commit the blobs.
+charts/*/charts/*.tgz
 packages/core/src/code-migrations/*.sql
 **/.open-next
 

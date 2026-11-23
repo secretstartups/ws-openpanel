@@ -1,0 +1,15 @@
+dependencies:
+- name: postgresql
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 15.5.38
+- name: redis
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 20.13.4
+- name: clickhouse
+  repository: oci://registry-1.docker.io/bitnamicharts
+  version: 8.0.10
+- name: redpanda
+  repository: https://charts.redpanda.com
+  version: 5.10.7
+digest: sha256:9ff4480279ef600b96c7e7fff205712368d36878bdca6d524faab35777a77eea
+generated: "2026-11-23T21:15:58.46983+02:00"

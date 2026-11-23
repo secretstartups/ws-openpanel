@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "openpanel.fullname" . }}-migrations
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  annotations:
+    # Runs before any api/worker pod rolls (weight 0 is after the
+    # networkpolicy.yaml migrations policy's weight -1), so a replica never
+    # starts against a half-migrated schema. hook-succeeded cleans up a
+    # successful Job; a FAILED one is kept (before-hook-creation removes it
+    # only on the *next* attempt) so `kubectl logs job/<release>-migrations`
+    # still works while you fix the problem.
+    helm.sh/hook: pre-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: {{ .Values.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      {{- include "openpanel.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "openpanel.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      containers:
+        - name: migrations
+          image: {{ include "openpanel.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          # Same two steps self-hosting/docker-compose.template.yml's op-api
+          # command runs before `bun run start`, pulled into their own Job —
+          # see packages/core/AGENTS.md's Migrations section for why both
+          # scripts are safe to rerun from any point (IF NOT EXISTS / retried
+          # on failure) and safe alongside a live write path.
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              cd /app/packages/db
+              prisma migrate deploy
+              cd /app
+              bun packages/db/scripts/migrate-code.ts
+          envFrom:
+            - configMapRef:
+                name: {{ include "openpanel.configMapName" . }}
+            - secretRef:
+                name: {{ include "openpanel.secretName" . }}
+          env:
+            {{- include "openpanel.datastoreEnv" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: home
+              mountPath: /home/bun
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: home
+          emptyDir: {}

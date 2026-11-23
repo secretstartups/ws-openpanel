@@ -1,0 +1,32 @@
+{{- if .Values.metrics.podMonitor.enabled }}
+{{- if .Capabilities.APIVersions.Has "monitoring.coreos.com/v1/PodMonitor" }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "openpanel.fullname" . }}
+  labels:
+    {{- include "openpanel.labels" . | nindent 4 }}
+    {{- with .Values.metrics.podMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # Only api and worker pods run core's HTTP server (packages/core/src/rest.routes.ts,
+  # the one prom-client registry at `GET /metrics`) — the dashboard does not.
+  # A PodMonitor needs no Service, which matters for the worker: each pool
+  # (worker.pools.*) is its own Deployment with no Service in front of it.
+  selector:
+    matchExpressions:
+      - key: app.kubernetes.io/instance
+        operator: In
+        values: [{{ .Release.Name }}]
+      - key: app.kubernetes.io/component
+        operator: In
+        values: ["api", "worker"]
+  podMetricsEndpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.metrics.podMonitor.interval }}
+{{- else }}
+{{- fail "metrics.podMonitor.enabled is true but the monitoring.coreos.com/v1 PodMonitor CRD is not installed in this cluster — install the Prometheus Operator CRDs first, or set metrics.podMonitor.enabled=false." }}
+{{- end }}
+{{- end }}

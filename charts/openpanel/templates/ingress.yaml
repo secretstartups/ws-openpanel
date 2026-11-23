@@ -1,0 +1,49 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "openpanel.fullname" . }}
+  labels:
+    {{- include "openpanel.labels" . | nindent 4 }}
+  {{- $nginxAnnotations := dict }}
+  {{- if .Values.ingress.nginxRewrite }}
+  {{- $nginxAnnotations = dict "nginx.ingress.kubernetes.io/use-regex" "true" "nginx.ingress.kubernetes.io/rewrite-target" "/$2" }}
+  {{- end }}
+  annotations:
+    {{- toYaml (merge .Values.ingress.annotations $nginxAnnotations) | nindent 4 }}
+spec:
+  {{- if .Values.ingress.className }}
+  ingressClassName: {{ .Values.ingress.className }}
+  {{- end }}
+  {{- if .Values.ingress.tls.enabled }}
+  tls:
+    - hosts:
+        - {{ required "ingress.host is required" .Values.ingress.host }}
+      secretName: {{ required "ingress.tls.secretName is required when ingress.tls.enabled is true" .Values.ingress.tls.secretName }}
+  {{- end }}
+  rules:
+    - host: {{ required "ingress.host is required" .Values.ingress.host }}
+      http:
+        paths:
+          # Path-routed the same way self-hosting/caddy/Caddyfile.template
+          # splits traffic: the api's path prefix first (more specific),
+          # everything else to the dashboard. With ingress.nginxRewrite the
+          # path is a capture regex matching nginx's rewrite-target above;
+          # without it, apiPath is routed unstripped — the controller or
+          # ingress.annotations is responsible for stripping it before the
+          # api sees the request (see ingress.apiPath's comment).
+          - path: {{ .Values.ingress.nginxRewrite | ternary (printf "%s(/|$)(.*)" .Values.ingress.apiPath) .Values.ingress.apiPath }}
+            pathType: {{ .Values.ingress.nginxRewrite | ternary "ImplementationSpecific" "Prefix" }}
+            backend:
+              service:
+                name: {{ include "openpanel.fullname" . }}-api
+                port:
+                  number: {{ .Values.api.port }}
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "openpanel.fullname" . }}-dashboard
+                port:
+                  number: {{ .Values.dashboard.port }}
+{{- end }}

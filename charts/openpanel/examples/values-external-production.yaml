@@ -1,0 +1,51 @@
+# Example production-shaped values: every datastore external, real Ingress +
+# TLS. The hosts below are placeholders — this file is for `helm lint` /
+# `helm template` coverage of the external-connection-string path through
+# _helpers.tpl (see .github/workflows/helm-chart.yml) and as a starting point
+# to copy from, never for `ct install` (nothing here is reachable). It lives
+# outside ci/ on purpose: chart-testing auto-discovers every ci/*.yaml file
+# for both lint AND install, and installing this one would hang the
+# migrations Job against a host that doesn't exist.
+
+config:
+  apiUrl: "https://analytics.example.com/api"
+  dashboardUrl: "https://analytics.example.com"
+
+secrets:
+  cookieSecret: "ci-test-cookie-secret-not-for-real-use-00000000"
+
+postgresql:
+  enabled: false
+externalPostgresql:
+  host: postgres.example.internal
+  password: "external-postgres-password"
+
+redis:
+  enabled: false
+externalRedis:
+  host: redis.example.internal
+
+clickhouse:
+  enabled: false
+externalClickhouse:
+  host: clickhouse.example.internal
+  password: "external-clickhouse-password"
+
+redpanda:
+  enabled: false
+externalKafka:
+  brokers: "kafka-0.example.internal:9092,kafka-1.example.internal:9092"
+
+ingress:
+  enabled: true
+  className: nginx
+  host: analytics.example.com
+  tls:
+    enabled: true
+    secretName: openpanel-tls
+
+# metrics.podMonitor.enabled is exercised separately in CI, with
+# `helm template --api-versions monitoring.coreos.com/v1/PodMonitor` — a
+# plain `helm lint`/`helm template` run has no real cluster to ask, so
+# .Capabilities.APIVersions.Has would always report the CRD missing and the
+# chart's own `fail` guard (templates/podmonitor.yaml) would always fire here.

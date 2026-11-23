@@ -1,0 +1,13 @@
+{{- if .Values.dashboard.podDisruptionBudget.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "openpanel.fullname" . }}-dashboard
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "dashboard") | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.dashboard.podDisruptionBudget.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "openpanel.componentSelectorLabels" (dict "context" . "component" "dashboard") | nindent 6 }}
+{{- end }}
