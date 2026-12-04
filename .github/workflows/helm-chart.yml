@@ -37,7 +37,10 @@ jobs:
         uses: helm/chart-testing-action@v2.6.1
 
       - name: helm dependency build
-        run: helm dependency build charts/openpanel
+        # helm resolves an https:// dependency repository only once it is added.
+        run: |
+          helm repo add redpanda https://charts.redpanda.com
+          helm dependency build charts/openpanel
 
       # ct auto-discovers every charts/openpanel/ci/*.yaml file and lints
       # against each — today that's only ci/values-bundled-deps.yaml.
@@ -79,13 +82,25 @@ jobs:
       - name: Create kind cluster
         uses: helm/kind-action@v1.10.0
 
+      # The chart's images live in WorkShop's registry, which a kind cluster in
+      # CI can't pull from: build both from this commit and load them instead.
+      - name: Build and load the images
+        run: |
+          docker build -f apps/api/Dockerfile --build-arg DATABASE_URL=postgresql://dummy:dummy@localhost:5432/dummy -t openpanel-api:ci .
+          docker build -f apps/start/Dockerfile -t openpanel-dashboard:ci .
+          kind load docker-image openpanel-api:ci openpanel-dashboard:ci --name chart-testing
+
       - name: helm dependency build
-        run: helm dependency build charts/openpanel
+        # helm resolves an https:// dependency repository only once it is added.
+        run: |
+          helm repo add redpanda https://charts.redpanda.com
+          helm dependency build charts/openpanel
 
       # The real end-to-end gate: ci/values-bundled-deps.yaml enables every
-      # datastore subchart. ct waits for the pre-install migrations Job and
-      # every Deployment to be Ready, then runs `helm test`
+      # datastore subchart, so migrations run as a plain Job (see
+      # openpanel.migrationsAsHook). ct waits for every Deployment to be Ready
+      # (api and worker restart until migrations finish), then runs `helm test`
       # (templates/tests/test-connection.yaml), which hits both
       # /healthcheck endpoints through the in-cluster Services.
       - name: ct install
-        run: ct install --charts charts/openpanel --helm-extra-args "--timeout 10m0s"
+        run: ct install --charts charts/openpanel --helm-extra-args "--timeout 15m0s" --helm-extra-set-args "--set image.apiRepository=openpanel-api --set image.dashboardRepository=openpanel-dashboard --set image.tag=ci --set image.pullPolicy=Never"

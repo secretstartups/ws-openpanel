@@ -184,7 +184,7 @@ jobs:
   # wait, so a burst of merges is built and versioned once, as its newest
   # commit. `[release now]` in the pushed commit, or a manual run, skips the wait.
   settle:
-    if: github.ref == 'refs/heads/main'
+    if: github.repository_owner == 'openpanel-dev' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:
@@ -205,7 +205,7 @@ jobs:
       contents: read
     needs: [settle]
     # settle is skipped on other branches; a cancelled settle (debounced) stops the run.
-    if: ${{ !cancelled() && contains(fromJSON('["success","skipped"]'), needs.settle.result) }}
+    if: ${{ github.repository_owner == 'openpanel-dev' && !cancelled() && contains(fromJSON('["success","skipped"]'), needs.settle.result) }}
     strategy:
       fail-fast: false
       matrix:
@@ -281,7 +281,7 @@ jobs:
       contents: read
     needs: [build]
     # Explicit, because a skipped settle earlier in the chain would otherwise skip this.
-    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    if: ${{ github.repository_owner == 'openpanel-dev' && !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -333,7 +333,7 @@ jobs:
       packages: write
       contents: read
     needs: [check, test, build, smoke]
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.check.result == 'success' && needs.test.result == 'success' && needs.smoke.result == 'success' }}
+    if: ${{ github.repository_owner == 'openpanel-dev' && github.ref == 'refs/heads/main' && !cancelled() && needs.check.result == 'success' && needs.test.result == 'success' && needs.smoke.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -377,7 +377,7 @@ jobs:
   # tags X.Y.Z, X.Y and X, taken from this run's own digests. One run at a time,
   # so two versions are never computed from the same last tag.
   version:
-    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.merge.result == 'success' }}
+    if: ${{ github.repository_owner == 'openpanel-dev' && github.ref == 'refs/heads/main' && !cancelled() && needs.merge.result == 'success' }}
     needs: [merge]
     runs-on: ubuntu-latest
     timeout-minutes: 15
