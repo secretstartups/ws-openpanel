@@ -171,6 +171,10 @@ Egress is default-deny except DNS and the configured datastores:
 narrows the external-datastore rules to your VPC/managed-service CIDR when
 set — the chart can't guess that CIDR, so it doesn't restrict it by default.
 
+The api and worker may also reach any address on 443
+(`networkPolicy.allowExternalHttps`, default `true`): email, OAuth, AI
+providers, Slack and webhooks all call out over HTTPS.
+
 ## Ingress
 
 The default assumes **ingress-nginx**: `ingress.nginxRewrite: true` adds the
@@ -180,21 +184,72 @@ proxying to the api, which expects to serve from path root (the same thing
 compose-based install). On another controller, set `nginxRewrite: false` and
 add your controller's own prefix-strip annotation/middleware to
 `ingress.annotations` — without one, the api receives the unstripped
-`/api/...` path and 404s.
+`/api/...` path and 404s. On Traefik, `ingress.traefikStripPrefix: true` renders
+and attaches that Middleware for you.
 
 ## Migrations
 
-`templates/migrations/job.yaml` is a `pre-install,pre-upgrade` Helm hook: it
-always runs, and completes, before any api/worker pod is rolled. It runs
-`prisma migrate deploy` then the ClickHouse code migrations
-(`packages/db/scripts/migrate-code.ts`) — both are safe to rerun from any
-point (`IF NOT EXISTS`/retried-on-failure), which is also why
+The migrations Job runs `prisma migrate deploy` then the ClickHouse code
+migrations (`packages/db/scripts/migrate-code.ts`). Both are safe to rerun
+from any point (`IF NOT EXISTS`/retried-on-failure), which is also why
 `AUTOMATIC_MIGRATIONS` is forced to `false` on every api/worker pod: the Job
-owns migrations exclusively, so a replica never races it.
+owns migrations, so a replica never races it.
 
-A failed Job is kept (not deleted) so `kubectl logs job/<release>-migrations`
-works while you fix the problem; it's cleaned up automatically on the next
-successful `helm upgrade`.
+How it runs depends on `migrations.mode`:
+
+- **`auto`** (default): a hook when every datastore is external, a plain Job
+  when any bundled subchart is enabled.
+- **`hook`**: a `pre-install,pre-upgrade` hook (a `PreSync` hook under Argo
+  CD) that completes before any api/worker pod is rolled. On first install
+  the release's ConfigMap, Secret and ServiceAccount don't exist yet, so it
+  reads hook copies of them (`templates/migrations/hook-resources.yaml`),
+  created just before it.
+- **`job`**: a regular Job named after the api image (a Job's pod template is
+  immutable, so a new image gets a new Job). An init container waits for the
+  bundled datastores, and api/worker pods restart until the schema exists.
+  A hook can't be used here: it would run before the bundled datastores are
+  created.
+
+Under Argo CD a `PreSync` hook runs on every sync, not only on install or
+upgrade. That is fine because the migrations are idempotent.
+
+The ClickHouse code migrations write a `.sql` dump beside each migration
+file, so the Job copies that directory into an `emptyDir` to keep the root
+filesystem read-only.
+
+A failed hook Job is kept (not deleted) so `kubectl logs job/<release>-migrations`
+works while you fix the problem; it's cleaned up on the next attempt.
+
+## Deploying with WorkShop
+
+`.workshop/chart.yaml` at the repository root tells WorkShop how this chart is
+built, published and deployed:
+
+- **Images**: two WorkShop services build the images on every push to `main`
+  into `registry.secretstartups.io/secretstartups/`: `openpanel-api` (from
+  `apps/api/Dockerfile`; it also runs the worker and migrations) and
+  `openpanel-dashboard` (from `apps/start/Dockerfile`). They are build-only:
+  attached to no environment. Both images share `image.tag`, so build them
+  from the same commit.
+- **Publishing**: the chart is a Helm chart component of the WorkShop
+  project. Publishing a version runs `helm dependency build`, `helm lint`
+  and `helm template` with `ci/values-bundled-deps.yaml`, then pushes the
+  chart to the registry as an OCI artifact and registers the version in the
+  Library.
+- **Releases**: a chart release deploys a Library version into an
+  environment through Argo CD. WorkShop sets `image.apiRepository`,
+  `image.dashboardRepository` and `image.tag` from the services' latest
+  images, and adds `{name: workshop-registry}` to `image.pullSecrets`. Put
+  passwords and other secrets in the release's credential secrets, never in
+  its values: values are committed to the cluster's manifests repository.
+- **Tests**: after a deploy WorkShop renders this chart's `helm.sh/hook: test`
+  pods (`templates/tests/`) with the release's values and runs them. Argo CD
+  skips test hooks, so `helm test` itself can't be used.
+
+For a development environment, start from `ci/values-bundled-deps.yaml` and
+set `config.apiUrl`, `config.dashboardUrl` and `ingress` for the environment.
+On k3s, the cluster's Traefik serves ingress: set `ingress.className: traefik`,
+`ingress.nginxRewrite: false` and `ingress.traefikStripPrefix: true`.
 
 ## Values
 

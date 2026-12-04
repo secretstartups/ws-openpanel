@@ -1,0 +1,38 @@
+{{- if include "openpanel.migrationsAsHook" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "openpanel.migrationsConfigMapName" . }}
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "openpanel.migrationsHookAnnotations" (dict "context" . "weight" -5) | nindent 4 }}
+data:
+  {{- include "openpanel.configData" . | nindent 2 }}
+{{- if not .Values.secrets.existingSecret }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "openpanel.migrationsSecretName" . }}
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "openpanel.migrationsHookAnnotations" (dict "context" . "weight" -5) | nindent 4 }}
+type: Opaque
+stringData:
+  {{- include "openpanel.secretData" . | nindent 2 }}
+{{- end }}
+{{- if .Values.serviceAccount.create }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "openpanel.migrationsServiceAccountName" . }}
+  labels:
+    {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  annotations:
+    {{- include "openpanel.migrationsHookAnnotations" (dict "context" . "weight" -5) | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}
+{{- end }}

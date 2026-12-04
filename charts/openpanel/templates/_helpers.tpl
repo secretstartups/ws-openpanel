@@ -143,7 +143,11 @@ one image; `tag` defaults to .Chart.AppVersion (never "latest").
 {{- if .Values.image.pullSecrets }}
 imagePullSecrets:
 {{- range .Values.image.pullSecrets }}
+{{- if kindIs "map" . }}
+  - name: {{ required "image.pullSecrets entries need a name" .name }}
+{{- else }}
   - name: {{ . }}
+{{- end }}
 {{- end }}
 {{- end -}}
 {{- end -}}
@@ -476,4 +480,99 @@ CoreDNS/kube-dns without guessing a `k8s-app` label value.
       port: 53
     - protocol: TCP
       port: 53
+{{- end -}}
+
+{{/*
+Migrations run as a pre-install/pre-upgrade hook (an Argo CD PreSync hook
+under GitOps) only when every datastore is external. A hook runs before the
+release's other resources exist, so with a bundled subchart it would wait for
+a database that is only created once it finishes. With any bundled datastore
+they run as a plain Job, named after the api image because a Job's pod
+template is immutable, and api/worker pods restart until the schema exists.
+migrations.mode "hook" or "job" overrides the choice.
+*/}}
+{{- define "openpanel.migrationsAsHook" -}}
+{{- $mode := .Values.migrations.mode | default "auto" -}}
+{{- $bundled := or .Values.postgresql.enabled .Values.redis.enabled .Values.clickhouse.enabled .Values.redpanda.enabled -}}
+{{- if or (eq $mode "hook") (and (eq $mode "auto") (not $bundled)) -}}
+true
+{{- end -}}
+{{- end -}}
+
+{{- define "openpanel.migrationsJobName" -}}
+{{- if include "openpanel.migrationsAsHook" . -}}
+{{- printf "%s-migrations" (include "openpanel.fullname" .) -}}
+{{- else -}}
+{{- printf "%s-migrations-%s" (include "openpanel.fullname" .) (include "openpanel.apiImage" . | sha256sum | trunc 8) | trunc 63 | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Hook annotations for a migrations resource; nothing in job mode.
+Usage: include "openpanel.migrationsHookAnnotations" (dict "context" . "weight" -5)
+*/}}
+{{- define "openpanel.migrationsHookAnnotations" -}}
+{{- if include "openpanel.migrationsAsHook" .context }}
+helm.sh/hook: pre-install,pre-upgrade
+helm.sh/hook-weight: {{ .weight | quote }}
+helm.sh/hook-delete-policy: {{ .deletePolicy | default "before-hook-creation" }}
+{{- end }}
+{{- end -}}
+
+{{/*
+The ConfigMap, Secret and ServiceAccount the migrations Job reads. In hook mode
+the release's own ones do not exist yet on first install, so the Job gets hook
+copies created before it (templates/migrations/hook-resources.yaml).
+*/}}
+{{- define "openpanel.migrationsConfigMapName" -}}
+{{- if include "openpanel.migrationsAsHook" . -}}
+{{- printf "%s-migrations-config" (include "openpanel.fullname" .) -}}
+{{- else -}}
+{{- include "openpanel.configMapName" . -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "openpanel.migrationsSecretName" -}}
+{{- if and (include "openpanel.migrationsAsHook" .) (not .Values.secrets.existingSecret) -}}
+{{- printf "%s-migrations-secrets" (include "openpanel.fullname" .) -}}
+{{- else -}}
+{{- include "openpanel.secretName" . -}}
+{{- end -}}
+{{- end -}}
+
+{{- define "openpanel.migrationsServiceAccountName" -}}
+{{- if and (include "openpanel.migrationsAsHook" .) .Values.serviceAccount.create -}}
+{{- printf "%s-migrations" (include "openpanel.fullname" .) -}}
+{{- else -}}
+{{- include "openpanel.serviceAccountName" . -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+host:port of each bundled datastore, which the migrations Job waits for.
+*/}}
+{{- define "openpanel.bundledDatastoreEndpoints" -}}
+{{- $endpoints := list -}}
+{{- if .Values.postgresql.enabled }}{{ $endpoints = append $endpoints (printf "%s-postgresql:5432" .Release.Name) }}{{ end -}}
+{{- if .Values.redis.enabled }}{{ $endpoints = append $endpoints (printf "%s-redis-master:6379" .Release.Name) }}{{ end -}}
+{{- if .Values.clickhouse.enabled }}{{ $endpoints = append $endpoints (printf "%s-clickhouse:8123" .Release.Name) }}{{ end -}}
+{{- if .Values.redpanda.enabled }}{{ $endpoints = append $endpoints (include "openpanel.kafkaBrokers" .) }}{{ end -}}
+{{- join " " $endpoints -}}
+{{- end -}}
+
+{{/*
+Egress on 443 to anywhere for the api and worker: email, OAuth, AI providers,
+Slack and webhooks all call out over HTTPS.
+*/}}
+{{- define "openpanel.externalHttpsEgress" -}}
+{{- if .Values.networkPolicy.allowExternalHttps }}
+- to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+    - ipBlock:
+        cidr: ::/0
+  ports:
+    - protocol: TCP
+      port: 443
+{{- end }}
 {{- end -}}

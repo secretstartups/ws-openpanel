@@ -13,15 +13,15 @@ commonAnnotations: {}
 ## @section Images
 
 image:
-  ## @param image.apiRepository The api/worker image (ROLE=api|worker|all). Published by .github/workflows/docker-build.yml.
-  apiRepository: ghcr.io/openpanel-dev/api
+  ## @param image.apiRepository The api/worker image (ROLE=api|worker|all). Built by WorkShop runners from apps/api/Dockerfile.
+  apiRepository: registry.secretstartups.io/secretstartups/openpanel-api
   ## @param image.dashboardRepository The dashboard image (apps/start, Node/Nitro runtime).
-  dashboardRepository: ghcr.io/openpanel-dev/dashboard
+  dashboardRepository: registry.secretstartups.io/secretstartups/openpanel-dashboard
   ## @param image.tag Overrides `.Chart.AppVersion`. Never "latest" — pin an explicit tag or digest.
   tag: ""
   ## @param image.pullPolicy
   pullPolicy: IfNotPresent
-  ## @param image.pullSecrets Names of existing `kubernetes.io/dockerconfigjson` secrets.
+  ## @param image.pullSecrets Existing `kubernetes.io/dockerconfigjson` secrets, as names or `{name: ...}` objects.
   pullSecrets: []
 
 ## @section Service account
@@ -250,6 +250,11 @@ dashboard:
 
 podSecurityContext:
   runAsNonRoot: true
+  # Both images name their user (`bun`, `node`, uid 1000) rather than a number,
+  # and the kubelet can only check runAsNonRoot against a numeric uid.
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
   seccompProfile:
     type: RuntimeDefault
 
@@ -274,6 +279,8 @@ ingress:
   apiPath: /api
   ## @param ingress.nginxRewrite Auto-adds the nginx-ingress annotations that strip `apiPath` before proxying (`rewrite-target`/`use-regex`). Set to false on a non-nginx controller and add your controller's own prefix-strip annotation/middleware to `ingress.annotations` instead — without one, the api receives the unstripped `/api/...` path and 404s.
   nginxRewrite: true
+  ## @param ingress.traefikStripPrefix With nginxRewrite off, render a Traefik Middleware that strips apiPath and attach it (Traefik v2.10+/v3, e.g. k3s).
+  traefikStripPrefix: false
   tls:
     ## @param ingress.tls.enabled
     enabled: false
@@ -294,6 +301,8 @@ networkPolicy:
   externalCidrs: ["0.0.0.0/0"]
   ## @param networkPolicy.kafkaPort Only used to scope the egress rule; must match the port externalKafka.brokers actually uses.
   kafkaPort: 9092
+  ## @param networkPolicy.allowExternalHttps Let the api and worker reach any address on 443 (email, OAuth, AI providers, Slack, webhooks).
+  allowExternalHttps: true
 
 ## @section Observability
 
@@ -320,6 +329,10 @@ migrations:
   backoffLimit: 2
   ## @param migrations.activeDeadlineSeconds
   activeDeadlineSeconds: 600
+  ## @param migrations.mode "auto": a pre-install/pre-upgrade hook when every datastore is external, else a plain Job. "hook" or "job" forces one.
+  mode: auto
+  ## @param migrations.ttlSecondsAfterFinished How long a finished Job is kept in "job" mode.
+  ttlSecondsAfterFinished: 3600
   resources:
     requests:
       cpu: 100m

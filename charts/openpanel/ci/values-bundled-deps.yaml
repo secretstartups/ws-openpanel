@@ -11,6 +11,8 @@ secrets:
 
 postgresql:
   enabled: true
+  image:
+    repository: bitnamilegacy/postgresql
   auth:
     password: "ci-postgres-password"
   primary:
@@ -19,12 +21,22 @@ postgresql:
 
 redis:
   enabled: true
+  architecture: standalone
+  image:
+    repository: bitnamilegacy/redis
   master:
     persistence:
       size: 1Gi
 
 clickhouse:
   enabled: true
+  image:
+    repository: bitnamilegacy/clickhouse
+  # One node: the migrations write non-clustered DDL (CLICKHOUSE_CLUSTER unset).
+  shards: 1
+  replicaCount: 1
+  zookeeper:
+    enabled: false
   auth:
     password: "ci-clickhouse-password"
   persistence:
@@ -32,6 +44,22 @@ clickhouse:
 
 redpanda:
   enabled: true
+  # KAFKA_BROKERS without KAFKA_SSL expects a plaintext listener; the chart's
+  # TLS default would also need cert-manager.
+  tls:
+    enabled: false
+  external:
+    enabled: false
+  console:
+    enabled: false
+  statefulset:
+    replicas: 1
+  resources:
+    cpu:
+      cores: 1
+    memory:
+      container:
+        max: 2Gi
 
 networkPolicy:
   # kind's CNI (typically no NetworkPolicy enforcement by default) makes this
@@ -63,3 +91,10 @@ migrations:
   resources:
     requests: { cpu: 50m, memory: 128Mi }
     limits: { cpu: 500m, memory: 512Mi }
+
+# Bitnami stopped publishing versioned tags under docker.io/bitnami; the
+# pinned subchart versions' images live on under bitnamilegacy, which the
+# subcharts refuse unless allowInsecureImages is set.
+global:
+  security:
+    allowInsecureImages: true

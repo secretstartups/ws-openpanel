@@ -14,6 +14,7 @@ spec:
   egress:
     {{- include "openpanel.dnsEgress" . | nindent 4 }}
     {{- include "openpanel.datastoreEgress" . | nindent 4 }}
+    {{- include "openpanel.externalHttpsEgress" . | nindent 4 }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -30,6 +31,7 @@ spec:
   egress:
     {{- include "openpanel.dnsEgress" . | nindent 4 }}
     {{- include "openpanel.datastoreEgress" . | nindent 4 }}
+    {{- include "openpanel.externalHttpsEgress" . | nindent 4 }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -59,10 +61,10 @@ metadata:
   name: {{ include "openpanel.fullname" . }}-migrations
   labels:
     {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  {{- with include "openpanel.migrationsHookAnnotations" (dict "context" . "weight" -1) }}
   annotations:
-    helm.sh/hook: pre-install,pre-upgrade
-    helm.sh/hook-weight: "-1"
-    helm.sh/hook-delete-policy: before-hook-creation
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   podSelector:
     matchLabels:
