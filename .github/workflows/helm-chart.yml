@@ -42,8 +42,10 @@ jobs:
           helm repo add redpanda https://charts.redpanda.com
           helm dependency build charts/openpanel
 
-      # ct auto-discovers every charts/openpanel/ci/*.yaml file and lints
-      # against each — today that's only ci/values-bundled-deps.yaml.
+      # ct lints against every charts/openpanel/ci/*-values.yaml file (the
+      # `-values.yaml` suffix is required; anything else is ignored and the
+      # chart is linted with values.yaml alone, which the schema rejects).
+      # Today that's only ci/bundled-deps-values.yaml.
       - name: ct lint
         run: ct lint --charts charts/openpanel --validate-maintainers=false
 
@@ -96,7 +98,7 @@ jobs:
           helm repo add redpanda https://charts.redpanda.com
           helm dependency build charts/openpanel
 
-      # The real end-to-end gate: ci/values-bundled-deps.yaml enables every
+      # The real end-to-end gate: ci/bundled-deps-values.yaml enables every
       # datastore subchart, so migrations run as a plain Job (see
       # openpanel.migrationsAsHook). ct waits for every Deployment to be Ready
       # (api and worker restart until migrations finish), then runs `helm test`

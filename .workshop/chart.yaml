@@ -6,7 +6,7 @@ chart:
   # Directory holding Chart.yaml.
   path: charts/openpanel
   # Values `helm lint` and `helm template` run with before a version is pushed.
-  ciValues: charts/openpanel/ci/values-bundled-deps.yaml
+  ciValues: charts/openpanel/ci/bundled-deps-values.yaml
 # Images the chart runs, each built by a WorkShop service from this repository.
 # A release fills `repository` and `tag` from the service's latest image; both
 # images share image.tag, so they must be built from the same commit.

@@ -233,7 +233,7 @@ built, published and deployed:
   from the same commit.
 - **Publishing**: the chart is a Helm chart component of the WorkShop
   project. Publishing a version runs `helm dependency build`, `helm lint`
-  and `helm template` with `ci/values-bundled-deps.yaml`, then pushes the
+  and `helm template` with `ci/bundled-deps-values.yaml`, then pushes the
   chart to the registry as an OCI artifact and registers the version in the
   Library.
 - **Releases**: a chart release deploys a Library version into an
@@ -246,7 +246,7 @@ built, published and deployed:
   pods (`templates/tests/`) with the release's values and runs them. Argo CD
   skips test hooks, so `helm test` itself can't be used.
 
-For a development environment, start from `ci/values-bundled-deps.yaml` and
+For a development environment, start from `ci/bundled-deps-values.yaml` and
 set `config.apiUrl`, `config.dashboardUrl` and `ingress` for the environment.
 On k3s, the cluster's Traefik serves ingress: set `ingress.className: traefik`,
 `ingress.nginxRewrite: false` and `ingress.traefikStripPrefix: true`.
@@ -264,11 +264,11 @@ or their `external*` equivalents.
 ```bash
 helm lint charts/openpanel -f charts/openpanel/examples/values-external-production.yaml
 helm dependency build charts/openpanel
-helm template openpanel charts/openpanel -f charts/openpanel/ci/values-bundled-deps.yaml
+helm template openpanel charts/openpanel -f charts/openpanel/ci/bundled-deps-values.yaml
 
 # End-to-end, in a disposable kind cluster:
 kind create cluster
-helm install openpanel charts/openpanel -f charts/openpanel/ci/values-bundled-deps.yaml \
+helm install openpanel charts/openpanel -f charts/openpanel/ci/bundled-deps-values.yaml \
   --namespace openpanel --create-namespace --wait --timeout 10m
 kubectl logs -n openpanel job/openpanel-migrations
 helm test openpanel -n openpanel
