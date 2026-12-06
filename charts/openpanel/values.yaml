@@ -29,7 +29,7 @@ image:
 serviceAccount:
   ## @param serviceAccount.create
   create: true
-  ## @param serviceAccount.name Generated from the release name when empty.
+  ## @param serviceAccount.name "<fullname>-app" when empty.
   name: ""
   ## @param serviceAccount.annotations
   annotations: {}

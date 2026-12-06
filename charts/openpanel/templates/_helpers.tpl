@@ -117,9 +117,14 @@ podAnnotations: {}
 extraEnv: []
 {{- end -}}
 
+{{/*
+The app ServiceAccount is "<fullname>-app", never the bare fullname: the
+redpanda subchart names its own ServiceAccount after the release, and
+fullname is the release name whenever that contains "openpanel".
+*/}}
 {{- define "openpanel.serviceAccountName" -}}
 {{- if .Values.serviceAccount.create -}}
-{{- default (include "openpanel.fullname" .) .Values.serviceAccount.name -}}
+{{- default (printf "%s-app" (include "openpanel.fullname" .) | trunc 63 | trimSuffix "-") .Values.serviceAccount.name -}}
 {{- else -}}
 {{- default "default" .Values.serviceAccount.name -}}
 {{- end -}}
