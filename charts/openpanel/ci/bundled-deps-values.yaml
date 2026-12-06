@@ -70,27 +70,43 @@ networkPolicy:
 api:
   replicas: 1
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: 500m, memory: 512Mi }
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 worker:
   pools:
     default:
       replicas: 1
       resources:
-        requests: { cpu: 50m, memory: 128Mi }
-        limits: { cpu: 500m, memory: 512Mi }
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
 
 dashboard:
   replicas: 1
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: 500m, memory: 512Mi }
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 migrations:
   resources:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: 500m, memory: 512Mi }
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
 
 # Bitnami stopped publishing versioned tags under docker.io/bitnami; the
 # pinned subchart versions' images live on under bitnamilegacy, which the
