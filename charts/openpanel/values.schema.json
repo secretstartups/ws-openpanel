@@ -68,20 +68,26 @@
   "allOf": [
     {
       "if": {
-        "properties": { "secrets": { "properties": { "existingSecret": { "const": "" } } } }
+        "properties": {
+          "secrets": { "properties": { "existingSecret": { "const": "" } } }
+        }
       },
       "then": {
         "properties": {
           "secrets": {
             "required": ["cookieSecret"],
-            "properties": { "cookieSecret": { "type": "string", "minLength": 1 } }
+            "properties": {
+              "cookieSecret": { "type": "string", "minLength": 1 }
+            }
           }
         }
       }
     },
     {
       "if": {
-        "properties": { "ingress": { "properties": { "enabled": { "const": true } } } },
+        "properties": {
+          "ingress": { "properties": { "enabled": { "const": true } } }
+        },
         "required": []
       },
       "then": {
@@ -112,7 +118,9 @@
             "properties": {
               "tls": {
                 "required": ["secretName"],
-                "properties": { "secretName": { "type": "string", "minLength": 1 } }
+                "properties": {
+                  "secretName": { "type": "string", "minLength": 1 }
+                }
               }
             }
           }
@@ -121,7 +129,9 @@
     },
     {
       "if": {
-        "properties": { "postgresql": { "properties": { "enabled": { "const": false } } } }
+        "properties": {
+          "postgresql": { "properties": { "enabled": { "const": false } } }
+        }
       },
       "then": {
         "properties": {
@@ -134,7 +144,9 @@
     },
     {
       "if": {
-        "properties": { "redis": { "properties": { "enabled": { "const": false } } } }
+        "properties": {
+          "redis": { "properties": { "enabled": { "const": false } } }
+        }
       },
       "then": {
         "properties": {
@@ -147,7 +159,9 @@
     },
     {
       "if": {
-        "properties": { "clickhouse": { "properties": { "enabled": { "const": false } } } }
+        "properties": {
+          "clickhouse": { "properties": { "enabled": { "const": false } } }
+        }
       },
       "then": {
         "properties": {
@@ -160,7 +174,9 @@
     },
     {
       "if": {
-        "properties": { "redpanda": { "properties": { "enabled": { "const": false } } } }
+        "properties": {
+          "redpanda": { "properties": { "enabled": { "const": false } } }
+        }
       },
       "then": {
         "properties": {
