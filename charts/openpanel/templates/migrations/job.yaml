@@ -1,22 +1,22 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "openpanel.fullname" . }}-migrations
+  name: {{ include "openpanel.migrationsJobName" . }}
   labels:
     {{- include "openpanel.componentLabels" (dict "context" . "component" "migrations") | nindent 4 }}
+  {{- with include "openpanel.migrationsHookAnnotations" (dict "context" . "weight" 0 "deletePolicy" "before-hook-creation,hook-succeeded") }}
   annotations:
-    # Runs before any api/worker pod rolls (weight 0 is after the
-    # networkpolicy.yaml migrations policy's weight -1), so a replica never
-    # starts against a half-migrated schema. hook-succeeded cleans up a
-    # successful Job; a FAILED one is kept (before-hook-creation removes it
-    # only on the *next* attempt) so `kubectl logs job/<release>-migrations`
-    # still works while you fix the problem.
-    helm.sh/hook: pre-install,pre-upgrade
-    helm.sh/hook-weight: "0"
-    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    # In hook mode it runs before any api/worker pod rolls, so a replica never
+    # starts against a half-migrated schema. A FAILED Job is kept until the
+    # next attempt so `kubectl logs job/<release>-migrations` still works.
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   backoffLimit: {{ .Values.migrations.backoffLimit }}
   activeDeadlineSeconds: {{ .Values.migrations.activeDeadlineSeconds }}
+  {{- if not (include "openpanel.migrationsAsHook" .) }}
+  ttlSecondsAfterFinished: {{ .Values.migrations.ttlSecondsAfterFinished }}
+  {{- end }}
   template:
     metadata:
       labels:
@@ -24,21 +24,53 @@ spec:
     spec:
       restartPolicy: Never
       {{- include "openpanel.imagePullSecrets" . | nindent 6 }}
-      serviceAccountName: {{ include "openpanel.serviceAccountName" . }}
+      serviceAccountName: {{ include "openpanel.migrationsServiceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- with include "openpanel.bundledDatastoreEndpoints" . }}
+        - name: wait-for-datastores
+          image: {{ include "openpanel.apiImage" $ }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml $.Values.securityContext | nindent 12 }}
+          command:
+            - sh
+            - -c
+            - |
+              for endpoint in {{ . }}; do
+                host="${endpoint%:*}"; port="${endpoint##*:}"
+                until bun -e "const s = require('net').connect(${port}, '${host}', () => process.exit(0)); s.on('error', () => process.exit(1))"; do
+                  echo "waiting for ${endpoint}"; sleep 3
+                done
+              done
+          resources:
+            {{- toYaml $.Values.migrations.resources | nindent 12 }}
+        {{- end }}
+        # The ClickHouse code migrations write a .sql dump beside each
+        # migration file, so that directory must be writable under a
+        # read-only root filesystem: seed an emptyDir with its contents.
+        - name: seed-code-migrations
+          image: {{ include "openpanel.apiImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          command: ["sh", "-c", "cp -a /app/packages/db/src/code-migrations/. /code-migrations/"]
+          resources:
+            {{- toYaml .Values.migrations.resources | nindent 12 }}
+          volumeMounts:
+            - name: code-migrations
+              mountPath: /code-migrations
       containers:
         - name: migrations
           image: {{ include "openpanel.apiImage" . }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           securityContext:
             {{- toYaml .Values.securityContext | nindent 12 }}
-          # Same two steps self-hosting/docker-compose.template.yml's op-api
-          # command runs before `bun run start`, pulled into their own Job —
-          # see packages/core/AGENTS.md's Migrations section for why both
-          # scripts are safe to rerun from any point (IF NOT EXISTS / retried
-          # on failure) and safe alongside a live write path.
+          # The same two steps self-hosting/docker-compose.template.yml's op-api
+          # runs before `bun run start`; both are safe to rerun from any point
+          # (packages/core/AGENTS.md, Migrations).
           command:
             - sh
             - -c
@@ -50,11 +82,14 @@ spec:
               bun packages/db/scripts/migrate-code.ts
           envFrom:
             - configMapRef:
-                name: {{ include "openpanel.configMapName" . }}
+                name: {{ include "openpanel.migrationsConfigMapName" . }}
             - secretRef:
-                name: {{ include "openpanel.secretName" . }}
+                name: {{ include "openpanel.migrationsSecretName" . }}
+          {{- /* Datastore passwords kept in the release Secret are read from its hook copy in hook mode. */}}
+          {{- $releaseSecret := printf "(?m)name: %s$" (include "openpanel.secretName" . | regexQuoteMeta) }}
+          {{- $ownSecret := printf "name: %s" (include "openpanel.migrationsSecretName" .) }}
           env:
-            {{- include "openpanel.datastoreEnv" . | nindent 12 }}
+            {{- regexReplaceAll $releaseSecret (include "openpanel.datastoreEnv" .) $ownSecret | nindent 12 }}
           resources:
             {{- toYaml .Values.migrations.resources | nindent 12 }}
           volumeMounts:
@@ -62,8 +97,12 @@ spec:
               mountPath: /tmp
             - name: home
               mountPath: /home/bun
+            - name: code-migrations
+              mountPath: /app/packages/db/src/code-migrations
       volumes:
         - name: tmp
           emptyDir: {}
         - name: home
+          emptyDir: {}
+        - name: code-migrations
           emptyDir: {}

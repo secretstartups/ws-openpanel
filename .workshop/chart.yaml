@@ -1,0 +1,31 @@
+# How WorkShop builds, publishes and deploys this repository's Helm chart.
+# WorkShop reads it when the chart is added to a project and snapshots it with
+# every published version, so a release of that version gets these defaults.
+apiVersion: workshop.dev/v1
+chart:
+  # Directory holding Chart.yaml.
+  path: charts/openpanel
+  # Values `helm lint` and `helm template` run with before a version is pushed.
+  ciValues: charts/openpanel/ci/values-bundled-deps.yaml
+# Images the chart runs, each built by a WorkShop service from this repository.
+# A release fills `repository` and `tag` from the service's latest image; both
+# images share image.tag, so they must be built from the same commit.
+images:
+  - service: openpanel-api
+    dockerfile: apps/api/Dockerfile
+    buildArgs:
+      DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
+    repository: image.apiRepository
+    tag: image.tag
+  - service: openpanel-dashboard
+    dockerfile: apps/start/Dockerfile
+    repository: image.dashboardRepository
+    tag: image.tag
+# Where the release's registry pull secret goes, and in which shape.
+pullSecrets:
+  path: image.pullSecrets
+  format: objects
+# Run the chart's `helm.sh/hook: test` pods after each deploy.
+tests:
+  enabled: true
+  timeoutSeconds: 300

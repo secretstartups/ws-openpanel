@@ -25,6 +25,8 @@ env:
 
 jobs:
   resolve:
+    # The Docker Hub release belongs to upstream; every job below needs this one.
+    if: github.repository_owner == 'openpanel-dev'
     runs-on: ubuntu-latest
     permissions:
       contents: read

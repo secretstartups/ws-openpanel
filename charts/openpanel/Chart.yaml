@@ -4,7 +4,7 @@ description: Open-source product analytics (Mixpanel alternative) — api, worke
 type: application
 # Chart version is independent of appVersion. appVersion tracks the image tag
 # apps/api and apps/start ship as (see self-hosting/docker-compose.template.yml).
-version: 0.1.0
+version: 0.2.0
 appVersion: "3"
 home: https://openpanel.dev
 icon: https://openpanel.dev/logo.png
